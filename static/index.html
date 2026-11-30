@@ -448,6 +448,8 @@ async function parse(){
     }else{
       curInfo = d; curUrl = d.url || extractUrl(url) || url;
       renderResult(d);
+      // 解析成功后自动开始下载（默认清晰度）；想换画质可另选后再点下载
+      setTimeout(()=>{ if(curInfo === d) startDownload(); }, 400);
     }
   }catch(e){
     const m = e.message || String(e);
@@ -694,7 +696,7 @@ async function loadFiles(){
 }
 
 async function delFile(tid,name){
-  if(!confirm('确定删除该文件？')) return;
+  if(!confirm('确定删除？视频/音频会连同所在文件夹（含封面图等）一起删除。')) return;
   await fetch(`/api/files/${tid}/${name}`,{method:'DELETE'});
   loadFiles();
 }

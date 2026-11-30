@@ -1145,6 +1145,7 @@ def run_download(task_id: str, url: str, fmt: str, options: dict) -> None:
             for frag in (4, 1):
                 try:
                     attempt(cur, frag)
+                    clean_thumbs(out_dir)
                     finish({"status": "done", "percent": 100})
                     last_err = None
                     break
@@ -1361,7 +1362,14 @@ async def api_download(payload: dict):
 # ----------------------------------------------------------------------------
 MEDIA_EXT = {
     ".mp4", ".webm", ".mkv", ".mov", ".avi", ".flv", ".m4a", ".mp3",
-    ".aac", ".opus", ".ogg", ".flac", ".wav", ".srt", ".vtt", ".ass", ".jpg", ".webp", ".png",
+    ".aac", ".opus", ".ogg", ".flac", ".wav", ".srt", ".vtt", ".ass",
+}
+# 封面图：不进文件列表（已嵌入媒体文件封面），随下载完成自动清理
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+# 视/音频本体：删除时连同整个任务文件夹（含图片）一起删
+AUDIO_VIDEO_EXT = {
+    ".mp4", ".webm", ".mkv", ".mov", ".avi", ".flv",
+    ".m4a", ".mp3", ".aac", ".opus", ".ogg", ".flac", ".wav",
 }
 
 
@@ -1398,13 +1406,34 @@ async def get_file(task_id: str, name: str):
     return FileResponse(p, filename=p.name)
 
 
+def clean_thumbs(out_dir: Path) -> None:
+    """封面图已嵌入媒体文件，把落盘的图片清掉，任务文件夹里只留成品"""
+    try:
+        for f in out_dir.iterdir():
+            if f.is_file() and f.suffix.lower() in IMAGE_EXT:
+                f.unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @app.delete("/api/files/{task_id}/{name}")
 async def delete_file(task_id: str, name: str):
     if "/" in name or ".." in name:
         raise HTTPException(400, "非法文件名")
-    p = DOWNLOAD_DIR / task_id / name
-    if p.is_file():
-        p.unlink()
+    d = DOWNLOAD_DIR / task_id
+    p = d / name
+    if not p.is_file():
+        raise HTTPException(404, "文件不存在")
+    if p.suffix.lower() in AUDIO_VIDEO_EXT:
+        # 删视频/音频：连同所在任务文件夹（封面图等）一起删除
+        shutil.rmtree(d, ignore_errors=True)
+    else:
+        p.unlink(missing_ok=True)
+        try:
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+        except Exception:  # noqa: BLE001
+            pass
     return {"ok": True}
 
 
